@@ -1,0 +1,33 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} && cmake --build build -j
+      - run: ctest --test-dir build --output-on-failure
+      - name: Analyze the sample capture
+        run: |
+          set +e
+          ./build/pcap-sentry --json samples/attack.pcap > report.json
+          code=$?
+          set -e
+          test $code -eq 1
+          python3 -c "import json; r=json.load(open('report.json')); rules={f['rule'] for f in r['findings']}; assert {'port-scan','arp-spoofing','dns-tunnel','syn-flood','cleartext-credentials','ping-sweep'} <= rules, rules"
+
+  sanitizers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -DPS_SANITIZE=ON -DCMAKE_BUILD_TYPE=Debug && cmake --build build -j
+      - run: ./build/ps_tests
+      - run: ./build/pcap-sentry samples/attack.pcap || test $? -eq 1
